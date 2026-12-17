@@ -7,22 +7,172 @@
 <style>
 body{font-family:Arial,sans-serif;margin:0;background:#f5f7fa;color:#222}
 header{background:#0a7a4b;color:#fff;padding:20px;text-align:center}
+header a{color:#fff}
 main{padding:16px;max-width:600px;margin:auto}
-.offre{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
-button{background:#0a7a4b;color:#fff;border:0;padding:12px;border-radius:8px;font-size:16px;width:100%;margin-bottom:16px}
+.card,.offre{background:#fff;border-radius:10px;padding:14px;margin-bottom:12px;box-shadow:0 1px 4px #0002}
+input,select,textarea{width:100%;box-sizing:border-box;padding:11px;margin-bottom:10px;border:1px solid #ccc;border-radius:8px;font-size:16px}
+button{background:#0a7a4b;color:#fff;border:0;padding:12px;border-radius:8px;font-size:16px;width:100%;margin-bottom:12px}
+.hidden{display:none}
+.msg{color:#b00020}
+.link{color:#0a7a4b;text-decoration:underline}
+.offre a{color:#0a7a4b;font-weight:bold}
 </style>
 </head>
 <body>
 <header>
 <h1>Petits Services Afrique</h1>
 <p>Trouvez un petit boulot près de chez vous</p>
+<div id="userBar"></div>
 </header>
 <main>
-<button>Publier une offre</button>
-<h2>Offres récentes (exemples)</h2>
-<div class="offre"><b>Aide-ménagère</b><br>Kinshasa · 2 jours</div>
-<div class="offre"><b>Livreur à moto</b><br>Lubumbashi · 1 semaine</div>
-<div class="offre"><b>Aide-maçon</b><br>Goma · 3 jours</div>
+<button id="publishOpen">Publier une offre</button>
+
+<section id="authBox" class="card hidden">
+<h2 id="authTitle">Connexion</h2>
+<input id="email" type="email" placeholder="Adresse e-mail">
+<input id="password" type="password" placeholder="Mot de passe (6 caractères minimum)">
+<button id="authBtn">Se connecter</button>
+<p class="link" id="switchAuth">Pas de compte ? Créer un compte</p>
+<p id="authMsg" class="msg"></p>
+</section>
+
+<section id="formBox" class="card hidden">
+<h2>Publier une offre</h2>
+<input id="titre" placeholder="Titre (ex : Aide-ménagère)">
+<select id="categorie">
+<option>Ménage</option><option>Livraison</option><option>Construction</option>
+<option>Commerce</option><option>Cours et formation</option><option>Autre</option>
+</select>
+<input id="ville" placeholder="Ville">
+<input id="duree" placeholder="Durée (ex : 3 jours)">
+<input id="paiement" placeholder="Rémunération (ex : 20 000 FC)">
+<input id="contact" placeholder="Téléphone / WhatsApp">
+<textarea id="description" rows="3" placeholder="Description"></textarea>
+<button id="publishBtn">Publier</button>
+<p id="formMsg" class="msg"></p>
+</section>
+
+<input id="search" placeholder="Rechercher par ville ou métier">
+<h2>Offres récentes</h2>
+<div id="offres"></div>
 </main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, addDoc, query, orderBy, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCqDJz5Wn0UB4FrMhJWlUpmpBo5zppNBzA",
+  authDomain: "petits-services-afrique.firebaseapp.com",
+  projectId: "petits-services-afrique",
+  storageBucket: "petits-services-afrique.firebasestorage.app",
+  messagingSenderId: "786034292080",
+  appId: "1:786034292080:web:a29f2a9cb8067a0574cbb5"
+};
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const show = (id, on) => $(id).classList.toggle("hidden", !on);
+let user = null, inscription = false, toutes = [];
+
+onAuthStateChanged(auth, u => {
+  user = u;
+  const bar = $("userBar");
+  bar.textContent = "";
+  if (u) {
+    const s = document.createElement("span");
+    s.textContent = u.email + " · ";
+    const a = document.createElement("a");
+    a.href = "#"; a.textContent = "Déconnexion";
+    a.onclick = e => { e.preventDefault(); signOut(auth); };
+    bar.append(s, a);
+    show("authBox", false);
+  } else {
+    show("formBox", false);
+  }
+});
+
+$("publishOpen").onclick = () => {
+  if (user) show("formBox", $("formBox").classList.contains("hidden"));
+  else show("authBox", true);
+};
+
+$("switchAuth").onclick = () => {
+  inscription = !inscription;
+  $("authTitle").textContent = inscription ? "Créer un compte" : "Connexion";
+  $("authBtn").textContent = inscription ? "Créer mon compte" : "Se connecter";
+  $("switchAuth").textContent = inscription ? "Déjà un compte ? Se connecter" : "Pas de compte ? Créer un compte";
+};
+
+$("authBtn").onclick = async () => {
+  const email = $("email").value.trim(), pw = $("password").value;
+  $("authMsg").textContent = "";
+  try {
+    if (inscription) await createUserWithEmailAndPassword(auth, email, pw);
+    else await signInWithEmailAndPassword(auth, email, pw);
+    show("formBox", true);
+  } catch (e) {
+    $("authMsg").textContent = "Erreur, vérifiez vos informations (" + e.code + ")";
+  }
+};
+
+$("publishBtn").onclick = async () => {
+  const o = {
+    titre: $("titre").value.trim(),
+    categorie: $("categorie").value,
+    ville: $("ville").value.trim(),
+    duree: $("duree").value.trim(),
+    paiement: $("paiement").value.trim(),
+    contact: $("contact").value.trim(),
+    description: $("description").value.trim(),
+    auteur: user.uid,
+    date: serverTimestamp()
+  };
+  if (!o.titre || !o.ville || !o.contact) {
+    $("formMsg").textContent = "Remplissez au moins le titre, la ville et le contact.";
+    return;
+  }
+  try {
+    await addDoc(collection(db, "offres"), o);
+    $("formMsg").textContent = "";
+    ["titre","ville","duree","paiement","contact","description"].forEach(i => $(i).value = "");
+    show("formBox", false);
+  } catch (e) {
+    $("formMsg").textContent = "Erreur : " + e.code;
+  }
+};
+
+function afficher() {
+  const q = $("search").value.toLowerCase();
+  const box = $("offres");
+  box.textContent = "";
+  const liste = toutes.filter(o => (o.titre + " " + o.ville + " " + o.categorie).toLowerCase().includes(q));
+  if (!liste.length) { box.textContent = "Aucune offre pour le moment."; return; }
+  liste.forEach(o => {
+    const d = document.createElement("div");
+    d.className = "offre";
+    const t = document.createElement("b");
+    t.textContent = o.titre;
+    const l = document.createElement("div");
+    l.textContent = [o.categorie, o.ville, o.duree, o.paiement].filter(Boolean).join(" · ");
+    const p = document.createElement("p");
+    p.textContent = o.description || "";
+    const c = document.createElement("a");
+    c.href = "tel:" + (o.contact || "").replace(/[^0-9+]/g, "");
+    c.textContent = "📞 " + o.contact;
+    d.append(t, l, p, c);
+    box.append(d);
+  });
+}
+
+$("search").oninput = afficher;
+onSnapshot(query(collection(db, "offres"), orderBy("date", "desc")), snap => {
+  toutes = snap.docs.map(d => d.data());
+  afficher();
+});
+</script>
 </body>
-</html>
+  </html>
